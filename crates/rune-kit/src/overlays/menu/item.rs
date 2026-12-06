@@ -325,13 +325,21 @@ impl MenuItem {
         }
         let has_checked = self.checked.is_some();
         let has_sub = self.sub.is_some();
+        // A plain row's shortcut takes the place of the empty trailing column (`Menu::flush_shortcuts`).
+        let flush = look
+            .flush_shortcut
+            .filter(|_| self.shortcut.is_some() && self.badge.is_none() && !has_checked && !has_sub && trailing_slots > 0);
         e = e.child(content);
         if self.shortcut.is_some() || self.badge.is_some() || has_checked || has_sub || trailing_slots > 0 {
             e = e.child(spacer().a11y_hidden());
         }
         if let Some(s) = self.shortcut {
             let st = TextStyle { line_height: 11.0, ..k.ty.small_medium };
-            e = e.child(text(s).key("shortcut").font(st).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
+            let shortcut = text(s).key("shortcut").font(st).color(c.text_faint).dir(Direction::Ltr).a11y_hidden();
+            e = e.child(match flush {
+                Some(inset) => row().pr(inset).a11y_hidden().child(shortcut),
+                None => shortcut,
+            });
         }
         if let Some(b) = self.badge {
             e = e.child(
@@ -352,7 +360,7 @@ impl MenuItem {
                 .color(if standard { c.std_icon } else { c.icon_base })
                 .opacity(if on { 1.0 } else { 0.0 });
             e = e.child(el().key("indicator").size(TRAILING_SLOT, TRAILING_SLOT).center().child(mark).a11y_hidden());
-        } else if trailing_slots >= 2 {
+        } else if trailing_slots >= 2 && flush.is_none() {
             e = e.child(el().key("indicator-slot").size(TRAILING_SLOT, TRAILING_SLOT).a11y_hidden());
         }
         let sub_open = self.sub.as_ref().is_some_and(|s| s.1);
@@ -427,9 +435,9 @@ impl MenuItem {
                 layer.push(anchored(k, surface, &key, self.sub_placement, 0.0));
                 layer.extend(deeper);
             }
-        } else if trailing_slots >= 2 {
+        } else if trailing_slots >= 2 && flush.is_none() {
             e = e.child(el().key("chevron-slot").size(TRAILING_SLOT, TRAILING_SLOT).a11y_hidden());
-        } else if trailing_slots == 1 && !has_checked {
+        } else if trailing_slots == 1 && !has_checked && flush.is_none() {
             e = e.child(el().key("trailing-slot").size(TRAILING_SLOT, TRAILING_SLOT).a11y_hidden());
         }
         let mut e = k.disabled_dim(e, disabled && !standard);
