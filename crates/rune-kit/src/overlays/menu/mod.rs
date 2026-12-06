@@ -165,6 +165,9 @@ struct Look {
     border: Option<f32>,
     backdrop_blur: Option<f32>,
     surface_fill: Option<Color>,
+    /// Where a plain row's shortcut ends, measured from the right edge of the trailing mark column; `None` ends it before that
+    /// column (see [`Menu::flush_shortcuts`]).
+    flush_shortcut: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -311,6 +314,26 @@ impl Menu {
     }
     pub fn open(mut self, o: bool) -> Self {
         self.open = o;
+        self
+    }
+    /// Lets the shortcut of a plain row end where the trailing marks (submenu arrows, check indicators) of the other rows end,
+    /// instead of before the empty column that row keeps for them, so shortcuts and arrows share one right edge.
+    ///
+    /// `inset` is how far inside the mark column's right edge the shortcut ends: an arrow's glyph does not fill its 16 pt
+    /// column, so a theme passes the margin its arrow artwork leaves (the kit's caret leaves 6 pt). A row that has a mark of
+    /// its own, a badge, or no shortcut is laid out as before, and so is a menu with no marks. It applies to this menu's
+    /// submenus as well.
+    ///
+    /// ```
+    /// use rune_kit::{Menu, MenuEntry, MenuItem};
+    ///
+    /// let _menu = Menu::new("view")
+    ///     .item(MenuItem::new("Find").shortcut("Ctrl+F"))
+    ///     .item(MenuItem::new("More").submenu(vec![MenuEntry::item(MenuItem::new("Print"))], false))
+    ///     .flush_shortcuts(6.0);
+    /// ```
+    pub fn flush_shortcuts(mut self, inset: f32) -> Self {
+        self.look.flush_shortcut = Some(crate::tokens::metrics::non_neg(inset));
         self
     }
     /// The older bordered look (`appearance="standard"`).
