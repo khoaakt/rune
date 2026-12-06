@@ -210,19 +210,27 @@ impl MenuItem {
                 e = e.child(el().key("indicator-slot").size(slot, slot).a11y_hidden());
             }
         }
+        // A plain row's shortcut takes the place of the empty trailing column (`Menu::flush_shortcuts`).
+        let flush = look
+            .flush_shortcut
+            .filter(|_| has_shortcut && self.badge.is_none() && !has_trailing_check && !has_sub && trailing_slots > 0);
         e = e.child(content);
         if has_shortcut || self.badge.is_some() || has_trailing_check || has_sub || trailing_slots > 0 {
             e = e.child(spacer().a11y_hidden());
         }
+        let flushed = |shortcut: El| match flush {
+            Some(inset) => row().pr(inset).a11y_hidden().child(shortcut),
+            None => shortcut,
+        };
         if let Some(kb) = self.shortcut_keybind {
-            e = e.child(kb.build(k).key("shortcut").a11y_hidden());
+            e = e.child(flushed(kb.build(k).key("shortcut").a11y_hidden()));
         } else if let Some(s) = self.shortcut {
             if look.keybind_shortcuts.unwrap_or(false) {
                 let caps = self.auto_keycaps.unwrap_or_else(|| parse_shortcut_keycaps(&s));
-                e = e.child(Keybind::new(&caps).build(k).key("shortcut").a11y_hidden());
+                e = e.child(flushed(Keybind::new(&caps).build(k).key("shortcut").a11y_hidden()));
             } else {
                 let st = TextStyle { line_height: k.text_size(11.0), ..k.ty.small_medium };
-                e = e.child(text(s).key("shortcut").font(st).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
+                e = e.child(flushed(text(s).key("shortcut").font(st).color(c.text_faint).dir(Direction::Ltr).a11y_hidden()));
             }
         }
         if let Some(b) = self.badge {
@@ -242,7 +250,7 @@ impl MenuItem {
         if !leading_check {
             if let Some(on) = self.checked {
                 e = e.child(build_indicator(k, slot, self.radio, on, check_ink));
-            } else if trailing_slots >= 2 {
+            } else if trailing_slots >= 2 && flush.is_none() {
                 e = e.child(el().key("indicator-slot").size(slot, slot).a11y_hidden());
             }
         }
@@ -341,9 +349,9 @@ impl MenuItem {
                 layer.push(anchored(k, surface, &key, self.sub_placement, self.sub_gutter));
                 layer.extend(deeper);
             }
-        } else if trailing_slots >= 2 {
+        } else if trailing_slots >= 2 && flush.is_none() {
             e = e.child(el().key("chevron-slot").size(slot, slot).a11y_hidden());
-        } else if trailing_slots == 1 && !has_trailing_check {
+        } else if trailing_slots == 1 && !has_trailing_check && flush.is_none() {
             e = e.child(el().key("trailing-slot").size(slot, slot).a11y_hidden());
         }
         let user_hover: Option<Rc<[BoolHandler]>> =

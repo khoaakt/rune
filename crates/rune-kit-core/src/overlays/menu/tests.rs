@@ -88,6 +88,45 @@ fn mixed_checkable_plain_and_submenu_shortcuts_align_to_one_trailing_edge() {
 }
 
 #[test]
+fn flushed_shortcuts_end_where_the_submenu_arrows_end() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let k = Kit::neutral(true);
+        let mut layer = Vec::new();
+        let sub = vec![MenuEntry::item(MenuItem::new("HTTP/2"))];
+        let body = Menu::new("view")
+            .trigger(text("View"))
+            .item(MenuItem::new("Select All").key("select-all").shortcut("Ctrl+A"))
+            .item(MenuItem::new("Find").key("find").icon(&TEST_ICON).shortcut("Ctrl+F"))
+            .item(MenuItem::new("HTTP version").key("http").submenu(sub, false))
+            .item(MenuItem::new("Refresh").key("refresh"))
+            .flush_shortcuts(6.0)
+            .open(true)
+            .build(&k, &mut layer);
+        root(col().w_full().h_full().padding(16.0).child(body), layer)
+    }
+
+    let rt = settled((), view, (640.0, 480.0));
+    let chevron = find_under(&rt, "http", "chevron").unwrap().rect;
+    // The arrow's column ends at the chevron box's right edge; the shortcut ends 6 pt inside it, as the caret glyph does.
+    let expected = chevron[0] + chevron[2] - 6.0;
+    for key in ["select-all", "find"] {
+        let right = shortcut_right(&rt, key);
+        assert!(
+            (right - expected).abs() < 0.01,
+            "shortcut in `{key}` ended at x={right}, expected {expected}"
+        );
+        assert!(
+            find_under(&rt, key, "trailing-slot").is_none(),
+            "`{key}` keeps no empty column once its shortcut stands there"
+        );
+    }
+    // A row with no shortcut still keeps its empty column, and the arrow has not moved.
+    assert!(find_under(&rt, "refresh", "trailing-slot").is_some());
+    let plain = find_under(&rt, "refresh", "trailing-slot").unwrap().rect;
+    assert!((plain[0] - chevron[0]).abs() < 0.01);
+}
+
+#[test]
 fn standard_appearance_and_context_menu_align_shortcuts_across_mixed_items() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);

@@ -257,6 +257,9 @@ pub(super) struct Look {
     pub(super) check_color: Option<Color>,
     pub(super) selected_fill: Option<Color>,
     pub(super) keybind_shortcuts: Option<bool>,
+    /// Where a plain row's shortcut ends, measured from the right edge of the trailing mark column;
+    /// `None` ends it before that column (see [`Menu::flush_shortcuts`](super::Menu::flush_shortcuts)).
+    pub(super) flush_shortcut: Option<f32>,
 }
 
 #[derive(Clone, Copy)]

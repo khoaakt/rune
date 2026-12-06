@@ -1,0 +1,1 @@
+- Added `Menu::flush_shortcuts(inset)`: a menu with submenu arrows or check marks keeps an empty trailing column on every plain row, so the shortcuts of those rows end about 24 pt before the arrows; with this opt-in a plain row's shortcut takes the column's place and ends `inset` pt inside its right edge, so shortcuts and arrows share one edge. The default layout is unchanged.

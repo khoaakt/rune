@@ -309,6 +309,27 @@ impl Menu {
         self.entries.push(MenuEntry::Custom(row));
         self
     }
+    /// Lets the shortcut of a plain row end where the trailing marks (submenu arrows, check indicators) of the other rows end,
+    /// instead of before the empty column that row keeps for them, so shortcuts and arrows share one right edge.
+    ///
+    /// `inset` is how far inside the mark column's right edge the shortcut ends: an arrow's glyph does not fill its 16 pt
+    /// column, so a theme passes the margin its arrow artwork leaves (the kit's caret leaves 6 pt). A row that has a mark of
+    /// its own, a badge, or no shortcut is laid out as before, and so is a menu with no marks. It applies to this menu's
+    /// submenus as well.
+    ///
+    /// ```
+    /// # extern crate rune_kit_core as rune_kit;
+    /// use rune_kit::{Menu, MenuEntry, MenuItem};
+    ///
+    /// let _menu = Menu::new("view")
+    ///     .item(MenuItem::new("Find").shortcut("Ctrl+F"))
+    ///     .item(MenuItem::new("More").submenu(vec![MenuEntry::item(MenuItem::new("Print"))], false))
+    ///     .flush_shortcuts(6.0);
+    /// ```
+    pub fn flush_shortcuts(mut self, inset: f32) -> Self {
+        self.look.flush_shortcut = Some(crate::tokens::metrics::non_neg(inset));
+        self
+    }
     /// Controls whether the menu overlay is mounted manually (clears any prior
     /// [`Self::open_state`] / [`Self::open_state_lens`] binding; last call wins).
     pub fn open(mut self, o: bool) -> Self {
