@@ -291,13 +291,16 @@ impl RuntimeCore {
             // A hardcoded inner editor key ("input") is shared by every text field, so two
             // fields on one window cannot be told apart by id. Prefix it with the nearest
             // ancestor that has its own key, so the address bar and the composer differ.
+            // `input` is the editor. `value`, `scroll` and `trailing` are the row rune-kit wraps
+            // around every field, so they are not the field's own name.
+            let shared = |k: &str| matches!(k, "input" | "value" | "scroll" | "trailing");
             let id = if key == "input" {
                 let mut owner = None;
                 let mut p = n.parent;
                 while let Some(j) = p {
                     let an = &self.tree.nodes[j];
                     if let Some(k) = &an.key {
-                        if k != "input" {
+                        if !shared(k) {
                             owner = Some(k.as_str());
                             break;
                         }
