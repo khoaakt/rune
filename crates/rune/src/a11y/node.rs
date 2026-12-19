@@ -287,7 +287,32 @@ impl RuntimeCore {
         // open modal isn't. Actions go only where input may.
         let enabled = !self.node_disabled(i) && !n.inert;
         let actionable = enabled && self.allowed(i);
-        if let Some(key) = &n.key { node.set_author_id(key.as_str()); }
+        if let Some(key) = &n.key {
+            // A hardcoded inner editor key ("input") is shared by every text field, so two
+            // fields on one window cannot be told apart by id. Prefix it with the nearest
+            // ancestor that has its own key, so the address bar and the composer differ.
+            let id = if key == "input" {
+                let mut owner = None;
+                let mut p = n.parent;
+                while let Some(j) = p {
+                    let an = &self.tree.nodes[j];
+                    if let Some(k) = &an.key {
+                        if k != "input" {
+                            owner = Some(k.as_str());
+                            break;
+                        }
+                    }
+                    p = an.parent;
+                }
+                match owner {
+                    Some(k) => format!("{k}-editor"),
+                    None => key.clone(),
+                }
+            } else {
+                key.clone()
+            };
+            node.set_author_id(id);
+        }
         let more = n.a11y.more.as_deref();
         // `El::labelled_by` and `El::described_by` read the words of the element they name, so
         // the relation holds wherever that element is, in or out of the tree sent.
