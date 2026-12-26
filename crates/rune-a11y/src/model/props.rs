@@ -229,6 +229,35 @@ impl Node {
         self.children = value.into();
     }
 
+    /// Renames every node this one names: its children, relations, neighbours on the line and
+    /// text selection. One that `f` has no name for is dropped.
+    pub fn map_ids(&mut self, f: impl Fn(NodeId) -> Option<NodeId>) {
+        let list = |v: &mut Vec<NodeId>| {
+            v.retain_mut(|id| f(*id).map(|new| *id = new).is_some());
+        };
+        list(&mut self.children);
+        if let Some(run) = self.text_run.as_deref_mut() {
+            run.previous_on_line = run.previous_on_line.and_then(&f);
+            run.next_on_line = run.next_on_line.and_then(&f);
+        }
+        if let Some(m) = self.more.as_deref_mut() {
+            list(&mut m.controls);
+            list(&mut m.labelled_by);
+            list(&mut m.owns);
+            m.active_descendant = m.active_descendant.and_then(&f);
+        }
+        if let Some(mut s) = self.text_selection().copied() {
+            match (f(s.anchor.node), f(s.focus.node)) {
+                (Some(anchor), Some(focus)) => {
+                    s.anchor.node = anchor;
+                    s.focus.node = focus;
+                    self.set_text_selection(s);
+                }
+                _ => self.clear_text_selection(),
+            }
+        }
+    }
+
     #[inline]
     pub fn push_child(&mut self, item: NodeId) {
         self.children.push(item);

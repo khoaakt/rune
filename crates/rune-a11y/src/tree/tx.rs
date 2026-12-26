@@ -608,15 +608,38 @@ fn prune_detached(
         }
     }
 
+    // What the parents said in this transaction list, once a node that goes still holds a child.
+    let mut claims: Option<FxHashMap<NodeId, (NodeId, usize)>> = None;
     while let Some(rem_id) = tx.detach_queue.pop_front() {
         if let Some(mut rem_entry) = nodes.remove(&rem_id) {
             stats.sub(NodeStats::of(&rem_entry.node));
             for &child_id in rem_entry.node.children() {
-                if nodes
-                    .get(&child_id)
-                    .is_some_and(|e| e.parent().map(|(p, _)| p) == Some(rem_id))
-                {
-                    tx.detach_queue.push_back(child_id);
+                let Some(held) = nodes.get(&child_id).and_then(NodeEntry::parent).filter(|(p, _)| *p == rem_id) else { continue };
+                // Lifted out of the parent that goes, which nobody says again and so lists it still.
+                let claims = claims.get_or_insert_with(|| {
+                    let mut m = FxHashMap::default();
+                    for &p in tx.relink_parents.iter().chain(&tx.added) {
+                        let kids = nodes.get(&p).map_or(&[][..], |e| e.node.children());
+                        for (idx, &c) in kids.iter().enumerate() { m.entry(c).or_insert((p, idx)); }
+                    }
+                    m
+                });
+                match claims.get(&child_id).copied() {
+                    Some((p, idx)) if nodes.contains_key(&p) && !would_create_parent_cycle(nodes, root_id, p, child_id) => {
+                        if !tx.old_overrides.contains_key(&child_id) {
+                            tx.old_parent_overrides.entry(child_id).or_insert(Some(held));
+                        }
+                        if let Some(e) = nodes.get_mut(&child_id) { e.set_parent(Some((p, idx))); }
+                        if !matches!(tx.old_overrides.get(&child_id), Some(None)) {
+                            if let Some(&u) = tx.updated_idx.get(&child_id) {
+                                tx.updated[u].1 = tx.updated[u].1.union(ChangeFlags::RELATIONS_OR_META);
+                            } else {
+                                tx.updated_idx.insert(child_id, tx.updated.len());
+                                tx.updated.push((child_id, ChangeFlags::RELATIONS_OR_META));
+                            }
+                        }
+                    }
+                    _ => tx.detach_queue.push_back(child_id),
                 }
             }
             let was_in_old = match tx.old_overrides.get(&rem_id) {

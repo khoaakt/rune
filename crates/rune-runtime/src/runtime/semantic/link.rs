@@ -18,7 +18,7 @@ mod active {
 
     #[cfg(any(test, feature = "test-helpers"))]
     use crate::runtime::semantic::hooks::SemanticActionFence;
-    use crate::a11y::batch::{PreparedBatch, RecycledBatchBufs};
+    use crate::a11y::batch::{GraftStage, PreparedBatch, RecycledBatchBufs};
     use crate::runtime::semantic::hooks::{
         self, BoundsMode, PacedTurn, SemanticActionRejection, SemanticRevision,
     };
@@ -174,6 +174,55 @@ mod active {
             self.service_core(rt.core_mut(), name)
         }
 
+        /// [`Self::service`], then what the subtrees of
+        /// [`El::accessibility_subtree`](crate::El::accessibility_subtree) changed, committed to
+        /// the runtime's tree, for tests: the window's own update, and the subtrees' nodes that are
+        /// new or changed, under their ids in the window's tree.
+        pub fn service_all<S: 'static>(
+            &mut self,
+            rt: &mut Runtime<S>,
+            name: &str,
+        ) -> (Option<TreeUpdate>, Vec<(rune_a11y::NodeId, rune_a11y::Node)>) {
+            struct Plain;
+            impl TreeCommitTarget for Plain {
+                fn commit_full(
+                    &mut self,
+                    shared: &mut rune_a11y::SharedA11yTree,
+                    reset: &mut dyn FnMut(&mut rune_a11y::A11yTree),
+                    _: &mut dyn FnMut(&mut rune_a11y::A11yTree, &mut dyn rune_a11y::BridgeChangeHandler),
+                ) {
+                    reset(&mut shared.write());
+                }
+                fn commit_delta(
+                    &mut self,
+                    shared: &mut rune_a11y::SharedA11yTree,
+                    apply: &mut dyn FnMut(&mut rune_a11y::A11yTree, &mut dyn rune_a11y::BridgeChangeHandler),
+                ) {
+                    apply(&mut shared.write(), &mut rune_a11y::NoopChangeHandler);
+                }
+            }
+            let rt = rt.core_mut();
+            let update = self.service_core(rt, name);
+            let mut nodes = Vec::new();
+            if let Some(mut stage) = self.graft_stage(rt) {
+                for batch in stage.batches {
+                    batch.commit_to_target(&mut stage.shared, &mut Plain, Some(&mut nodes));
+                }
+            }
+            (update, nodes)
+        }
+
+        /// What the subtrees of [`El::accessibility_subtree`](crate::El::accessibility_subtree)
+        /// changed, to commit after the turn's own batch.
+        #[doc(hidden)]
+        #[allow(private_interfaces)]
+        pub fn graft_stage(&mut self, rt: &mut RuntimeCore) -> Option<GraftStage> {
+            if !self.adopted || self.has_pending_reset() {
+                return None;
+            }
+            (hooks::a11y().graft_stage)(&mut rt.semantic_host())
+        }
+
         fn service_core(&mut self, rt: &mut RuntimeCore, name: &str) -> Option<TreeUpdate> {
             self.receive(rt, name);
             self.update(rt)
@@ -249,6 +298,11 @@ mod active {
             // Hidden surfaces can keep an outdated view until shown. Wake only on the change.
             queued |= view_was_current && (hooks.view_changed)(host.view());
             for item in &inbox.actions {
+                if let InboxAction::Request(req) = &item.action
+                    && (hooks.graft_action)(&mut host, req)
+                {
+                    continue;
+                }
                 let result = if host.a11y_slot().is_some() {
                     match &item.action {
                         InboxAction::Request(req) => {

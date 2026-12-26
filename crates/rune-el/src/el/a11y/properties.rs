@@ -269,6 +269,16 @@ impl El {
         [a11y(expanded)] expanded(open: bool) => Some(open);
     }
 
+    /// Show `subtree` below this element in the accessibility tree: the nodes of content the app
+    /// draws into it itself, such as a web page in a [`native_surface`](El::native_surface). While
+    /// this element holds keyboard focus, the subtree's focused node is the window's. Desktop
+    /// adapters only (Windows, macOS, Linux).
+    #[cfg(feature = "a11y-tree")]
+    pub fn accessibility_subtree(mut self, subtree: &crate::a11y::AccessibilitySubtree) -> Self {
+        self.cold_mut().a11y.more().subtree = Some(subtree.clone());
+        self
+    }
+
     /// Make this element a link to `url`, as an HTML `<a href>` is: its role is `"link"`, a
     /// press opens absolute URLs with [`Tx::open_url`](crate::Tx::open_url) and relative URLs
     /// (`/docs`, `#install`) with [`Tx::open_url_same_tab`](crate::Tx::open_url_same_tab) (so

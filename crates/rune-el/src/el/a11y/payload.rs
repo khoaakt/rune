@@ -672,6 +672,8 @@ impl A11yMore {
             modal: false,
         },
         settle_announce: None,
+        #[cfg(feature = "a11y-tree")]
+        subtree: None,
     };
 
     /// Whether every field other than the seven set/table index fields is at its default value.
@@ -706,7 +708,13 @@ impl A11yMore {
             test_id,
             proxy,
             settle_announce,
+            #[cfg(feature = "a11y-tree")]
+            subtree,
         } = self;
+        #[cfg(feature = "a11y-tree")]
+        if subtree.is_some() {
+            return false;
+        }
         description.is_none()
             && role_description.is_none()
             && value.is_none()

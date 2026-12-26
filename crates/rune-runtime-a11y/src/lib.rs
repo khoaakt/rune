@@ -360,6 +360,8 @@ mod a11y_bootstrap {
             hooks.update_with_revision = crate::a11y::tree::update_with_revision;
             hooks.sync_in_place = crate::a11y::tree::sync_in_place;
             hooks.prepare_batch = crate::a11y::tree::prepare_batch_with_bufs;
+            hooks.graft_stage = crate::a11y::tree::grafts::stage;
+            hooks.graft_action = crate::a11y::tree::grafts::action;
             hooks.paced_bounds_mode = crate::a11y::paced_bounds_mode;
             hooks.log_enabled = crate::a11y::config::log;
             hooks.text_lines = crate::a11y::text::runs::lines;

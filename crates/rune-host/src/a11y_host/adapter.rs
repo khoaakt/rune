@@ -2,7 +2,7 @@
 //! or an uninhabited zero-cost enum when OS desktop accessibility is compiled out.
 
 #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-use rune_runtime::a11y::batch::PreparedBatch;
+use rune_runtime::a11y::batch::{A11yCommitBatch, PreparedBatch};
 #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 use rune_runtime::runtime::semantic::{AccessibilityLink, Actions, Activation, env_a11y_disabled, throttle};
 #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux")))]
@@ -18,6 +18,10 @@ use crate::a11y::tree;
 #[cfg(all(feature = "accessibility", target_os = "windows"))]
 use super::windows;
 
+/// How soon a subtree with more to say than one update holds is asked again.
+#[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+const SUBTREE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(12);
+
 /// One surface's platform adapter.
 #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 #[doc(hidden)] pub struct Adapter {
@@ -27,6 +31,8 @@ use super::windows;
     link: AccessibilityLink,
     throttle: throttle::State,
     last_sync_dur: std::time::Duration,
+    /// When to ask the subtrees again (`El::accessibility_subtree`).
+    subtree_due: Option<crate::time::Instant>,
     #[cfg(target_os = "windows")]
     inner: windows::Adapter,
     #[cfg(target_os = "macos")]
@@ -62,6 +68,7 @@ impl Adapter {
                 link,
                 throttle: throttle::State::default(),
                 last_sync_dur: std::time::Duration::ZERO,
+                subtree_due: None,
                 inner,
             });
         #[cfg(target_os = "macos")]
@@ -71,6 +78,7 @@ impl Adapter {
                 link,
                 throttle: throttle::State::default(),
                 last_sync_dur: std::time::Duration::ZERO,
+                subtree_due: None,
                 inner,
             });
         #[cfg(target_os = "linux")]
@@ -102,6 +110,7 @@ impl Adapter {
             link,
             throttle: throttle::State::default(),
             last_sync_dur: std::time::Duration::ZERO,
+            subtree_due: None,
             inner,
         })
     }
@@ -145,10 +154,32 @@ impl Adapter {
         }
     }
 
+    fn dispatch_prepared(&mut self, prepared: PreparedBatch, rt: &crate::runtime::RuntimeCore) {
+        self.dispatch(prepared.batch, prepared.shared, rt);
+    }
+
+    /// Sends what the subtrees changed (`El::accessibility_subtree`), after the turn's own batch.
+    /// Without one the worker's gate decides, as it does for the turn's.
+    fn sync_subtrees(&mut self, rt: &mut crate::runtime::RuntimeCore, sent: bool) {
+        if !rt.a11y_active() {
+            self.subtree_due = None;
+            return;
+        }
+        if !sent && !self.worker.try_begin(false) { return; }
+        self.subtree_due = None;
+        let Some(stage) = self.link.graft_stage(rt) else { return };
+        for batch in stage.batches {
+            self.dispatch(batch, stage.shared.clone(), rt);
+        }
+        if stage.more {
+            self.subtree_due = Some(crate::time::now() + SUBTREE_INTERVAL);
+        }
+    }
+
     #[allow(unused_variables)]
-    fn dispatch_prepared(&mut self, mut prepared: PreparedBatch, rt: &crate::runtime::RuntimeCore) {
-        if !self.ensure_worker(&prepared.shared) {
-            let outcome = prepared.batch.commit_to_target(&mut prepared.shared, &mut self.inner, None);
+    fn dispatch(&mut self, batch: A11yCommitBatch, mut shared: rune_a11y::SharedA11yTree, rt: &crate::runtime::RuntimeCore) {
+        if !self.ensure_worker(&shared) {
+            let outcome = batch.commit_to_target(&mut shared, &mut self.inner, None);
             #[cfg(target_os = "windows")]
             self.inner.notify(outcome.changes, rt.a11y_motion_active(), crate::time::now());
             if !outcome.committed_deferred_ids.is_empty() {
@@ -167,7 +198,7 @@ impl Adapter {
         #[cfg(not(target_os = "windows"))]
         let motion = false;
         let _ = self.worker.submit_batch(QueuedBatch {
-            batch: prepared.batch,
+            batch,
             host_focus: None,
             motion,
         });
@@ -281,7 +312,10 @@ impl Adapter {
     /// deactivation lease / debounced root WinEvent), so `Host::wake_deadline` flushes even when
     /// redraws stop arriving.
     #[doc(hidden)] pub fn sync_deadline(&self) -> Option<crate::time::Instant> {
-        let throttle = self.throttle.deadline();
+        let throttle = match (self.throttle.deadline(), self.subtree_due) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let min_opt = |a: Option<crate::time::Instant>, b: Option<crate::time::Instant>| match (a, b) {
@@ -345,6 +379,7 @@ impl Adapter {
         if !recycled.is_empty() {
             self.worker.return_recycled(recycled);
         }
+        let sent = prepared.is_some();
         if let Some(prepared) = prepared {
             self.dispatch_prepared(prepared, rt);
         } else {
@@ -355,6 +390,7 @@ impl Adapter {
                 self.flush_win_events(now);
             }
         }
+        self.sync_subtrees(rt, sent);
     }
 
     fn sync_immediate(&mut self, rt: &mut crate::runtime::RuntimeCore) {
@@ -391,6 +427,7 @@ impl Adapter {
         if !recycled.is_empty() {
             self.worker.return_recycled(recycled);
         }
+        let sent = prepared.is_some();
         if let Some(prepared) = prepared {
             self.dispatch_prepared(prepared, rt);
             self.last_sync_dur = crate::time::now().saturating_duration_since(sync_start);
@@ -402,6 +439,7 @@ impl Adapter {
                 self.flush_win_events(now);
             }
         }
+        self.sync_subtrees(rt, sent);
     }
 }
 

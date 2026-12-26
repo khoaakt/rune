@@ -13,6 +13,7 @@
 
 use rune_a11y::{Node as AkNode, NodeId as AkId, Rect as AkRect, Role, TreeId, TreeInfo, TreeUpdate, UpdateKind};
 use rune_motion::NodeId;
+use rune_runtime::a11y::batch::{GRAFT, is_grafted, is_page_id};
 
 use super::key_index::{KeyIndexCache, Relations, ResolvedRels};
 use super::node;
@@ -23,6 +24,7 @@ use crate::a11y_ext::{SemanticHostA11yExt, SemanticViewA11yExt};
 use crate::runtime::semantic::{SemanticHost, SemanticView};
 
 #[doc(hidden)] pub mod cache;
+#[doc(hidden)] pub mod grafts;
 #[doc(hidden)] pub mod scratch;
 #[doc(hidden)] pub mod scroll;
 #[doc(hidden)] pub mod stamp;
@@ -61,14 +63,14 @@ const SUB: u32 = 16;
 /// A rich-text block container (such as a `Block::Heading` wrapper around its `TextRun`s).
 #[doc(hidden)] pub fn block_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (BLOCK_BASE + k as u64).min(ICON_BASE - 1)) }
 /// A named inline icon (`InlineIcon::label`), by its pill's index.
-#[doc(hidden)] pub fn icon_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (ICON_BASE + k as u64).min((1 << SUB) - 1)) }
+#[doc(hidden)] pub fn icon_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (ICON_BASE + k as u64).min(GRAFT - 1)) }
 #[doc(hidden)] pub fn sub_link(sub: u64) -> Option<usize> { (LINK_BASE..BLOCK_BASE).contains(&sub).then(|| (sub - LINK_BASE) as usize) }
 
 /// Whether `id` is a top-level sent node (an element slot, `ROOT`, `TOOLTIP`, or `ANNOUNCER`)
 /// rather than an element-owned sub-node (line, `lines_box`, link, block, or inline icon).
 #[inline]
 #[doc(hidden)] pub const fn is_top_sent_id(id: u64) -> bool {
-    (id & ((1 << SUB) - 1)) == 0 || id == ROOT.0 || id == TOOLTIP.0 || id == ANNOUNCER.0
+    !is_page_id(id) && ((id & ((1 << SUB) - 1)) == 0 || id == ROOT.0 || id == TOOLTIP.0 || id == ANNOUNCER.0)
 }
 
 /// Geometry snapshot recorded on the prior paced turn or sync so trailing settle debounce only
@@ -100,7 +102,7 @@ impl ObservedGeom {
 
 #[inline]
 pub(super) fn is_owned_sub_id(id: AkId) -> bool {
-    split_id(id).1 != 0 && !is_top_sent_id(id.0)
+    split_id(id).1 != 0 && !is_top_sent_id(id.0) && !is_grafted(id.0)
 }
 
 pub(super) fn remove_sent_subtree(
@@ -189,6 +191,8 @@ pub(super) fn remove_sent_subtree(
     /// Single-turn cache shared between `dirty_state_for_turn` and `stamp::compute`.
     urgent_cache: std::cell::Cell<Option<(stamp::UrgentPropsKey, u64, u64, u64, u64)>>,
     proxy_focus: Option<AkId>,
+    /// The subtrees elements show (`El::accessibility_subtree`).
+    grafts: grafts::Grafts,
     /// The next update must hold the whole tree (activation, or the adapter asked again).
     #[doc(hidden)] pub full: bool,
     /// First activation found the runtime out of date (or unbuilt), so one covered wake must
@@ -499,6 +503,7 @@ rune_core::tls::thread_local! {
     tree.live_sigs.clear();
     tree.sub_prints.clear();
     tree.full = true;
+    tree.grafts.reset();
     tree.stamp = None;
     tree.stamp_key = None;
     tree.drawn_gen = 0;

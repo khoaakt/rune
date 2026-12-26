@@ -813,6 +813,8 @@ pub use render::{
 #[cfg(feature = "full-runtime")]
 #[cfg(any(feature = "a11y-tree", test))]
 pub use rune_a11y;
+#[cfg(feature = "a11y-tree")]
+pub use rune_el::a11y::{AccessibilitySource, AccessibilitySubtree, SubtreeUpdate};
 #[cfg(feature = "full-runtime")]
 pub mod live {
     pub use rune_core::live::*;

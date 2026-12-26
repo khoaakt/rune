@@ -206,6 +206,8 @@ fn role_with_text(
             && n.explicit_group()
             && more.and_then(|m| m.role_description.as_deref()).is_some_and(|s| !s.trim().is_empty());
         let viewport = n.role() == "group" && more.is_some_and(|m| m.proxy.clip || m.proxy.scroll_y.is_some());
+        // An element that shows an app's own content is what that content hangs from.
+        let viewport = viewport || more.is_some_and(|m| m.subtree.is_some());
         let can_focus = can_focus_override.unwrap_or_else(|| view.can_focus(i));
         (input.is_some() || can_focus || explicit_group_rd || has_custom_actions || viewport || n.native_view.is_some()).then_some(Role::Group)
     })

@@ -106,7 +106,11 @@ fn diff_a11y_more(a: &A11yMore, b: &A11yMore, is_secure: bool) -> Option<String>
         test_id,
         proxy,
         settle_announce,
+        #[cfg(feature = "a11y-tree")]
+        subtree,
     } = b;
+    #[cfg(feature = "a11y-tree")]
+    cmp_opt_eq!(a.subtree, subtree, "subtree");
     cmp_opt_str!(a.description, description, "description", is_secure);
     cmp_opt_str!(
         a.role_description,

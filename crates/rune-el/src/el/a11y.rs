@@ -270,6 +270,9 @@ impl A11yMoreFlags {
     pub proxy: A11yProxy,
     /// One-shot live-region announcement emitted when this node settles on a non-initial commit.
     pub settle_announce: Option<Box<SettleAnnounce>>,
+    /// `El::accessibility_subtree`.
+    #[cfg(feature = "a11y-tree")]
+    pub subtree: Option<crate::a11y::AccessibilitySubtree>,
 }
 
 impl A11yMore {

@@ -75,6 +75,8 @@ mod visual;
 #[doc(hidden)] pub mod visuals;
 
 pub use crate::a11y::A11yTextAction;
+#[cfg(feature = "a11y-tree")]
+pub use crate::a11y::AccessibilitySubtree;
 pub use a11y::{AutoComplete, Current, HasPopup, LargeContentSpec, LiveRegion, Orientation};
 #[doc(hidden)] pub use a11y::{A11y, A11yIndex, A11yMore, A11yMoreBox, Checked};
 pub use anchor::{Anchor, Side, anchor_rect, anchor_rect_in};

@@ -11,6 +11,8 @@ use rune_runtime::a11y::batch::{
     A11yCommitBatch, BatchGeomPatch, BatchNode, DeferredReconcile, DeferredTextPayload,
     NO_DEFERRED_TEXT, RecycledBatchBufs,
 };
+#[cfg(any(test, feature = "test-helpers"))]
+use rune_runtime::a11y::batch::is_grafted;
 
 use super::super::{
     ANNOUNCER, ROOT, Slot, TOOLTIP, WalkView, cache, is_owned_sub_id, is_top_sent_id, line_id,
@@ -490,6 +492,8 @@ pub(super) fn check_sent(view: SemanticView<'_>, suppressed_bounds: bool) {
     }
     let Some(tree) = view.a11y() else { return };
     let shared = tree.shared.read();
+    // Subtrees are the graft stage's.
+    let own = |id| !is_grafted(id);
     assert_eq!(
         shared.tracked_node_heap_bytes(),
         shared.exact_node_heap_bytes(),
@@ -507,7 +511,7 @@ pub(super) fn check_sent(view: SemanticView<'_>, suppressed_bounds: bool) {
     );
     assert_eq!(
         tree.sent_prints.len(),
-        shared.node_count(),
+        shared.count_nodes_matching(own),
         "UI-thread sent_prints count diverged from SharedA11yTree"
     );
     for (&id, &print) in &tree.sent_prints {
@@ -541,11 +545,16 @@ pub(super) fn check_sent(view: SemanticView<'_>, suppressed_bounds: bool) {
     let whole = accessibility_tree(view);
     assert_eq!(
         whole.nodes.len(),
-        shared.node_count(),
+        shared.count_nodes_matching(own),
         "the canonical shared tree has the whole tree's nodes"
     );
     for (id, node) in &whole.nodes {
-        let live = shared.entry(*id).map(|e| &e.node);
+        let mut bare = shared.entry(*id).map(|e| e.node.clone());
+        if let Some(n) = bare.as_mut().filter(|n| n.children().iter().any(|c| is_grafted(c.0))) {
+            let kids: Vec<AkId> = n.children().iter().copied().filter(|c| own(c.0)).collect();
+            n.set_children(kids);
+        }
+        let live = bare.as_ref();
         assert!(
             live.is_some_and(|l| {
                 l == node || (suppressed_bounds && l.eq_ignoring_geometry(node))

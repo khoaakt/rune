@@ -30,9 +30,13 @@ use crate::runtime::semantic::hooks::{
 };
 use crate::runtime::semantic::host_bridge::TreeCommitTarget;
 
+mod graft;
 mod recycle;
 mod scroll;
 
+use graft::{apply_graft_batch, keep_graft};
+#[doc(hidden)]
+pub use graft::{GRAFT, GraftBatch, GraftOp, graft_id, is_grafted, is_page_id, local_request, page_id, split_page_id};
 #[doc(hidden)]
 pub use recycle::{BatchGeomPatch, MAX_RECYCLED_BATCH_CAP, RecycledBatchBufs};
 use scroll::apply_scroll_batch;
@@ -61,12 +65,12 @@ pub fn lines_box_id(id: NodeId) -> AkId {
 #[inline]
 #[doc(hidden)]
 pub const fn is_top_sent_id(id: u64) -> bool {
-    (id & ((1 << SUB) - 1)) == 0 || id == ROOT.0 || id == TOOLTIP.0 || id == ANNOUNCER.0
+    !is_page_id(id) && ((id & ((1 << SUB) - 1)) == 0 || id == ROOT.0 || id == TOOLTIP.0 || id == ANNOUNCER.0)
 }
 
 #[inline]
 fn is_owned_sub_id(id: AkId) -> bool {
-    split_id(id).1 != 0 && !is_top_sent_id(id.0)
+    split_id(id).1 != 0 && !is_top_sent_id(id.0) && !is_grafted(id.0)
 }
 
 #[inline]
@@ -363,6 +367,8 @@ pub enum A11yCommitBatch {
         deferred_reconcile: Option<Arc<DeferredReconcile>>,
     },
     ScrolledOnly(ScrollBatch),
+    /// Changes to a subtree (`El::accessibility_subtree`), after the batch its element is in.
+    Graft(GraftBatch),
     FocusOnly {
         focus: AkId,
     },
@@ -487,7 +493,29 @@ fn is_bounds_only_update(old_node: &AkNode, new_node: &AkNode) -> bool {
     old_node.eq_ignoring_geometry(new_node)
 }
 
+/// What the subtrees changed in a turn, committed in order after the turn's own batch.
+#[doc(hidden)]
+pub struct GraftStage {
+    #[doc(hidden)] pub batches: Vec<A11yCommitBatch>,
+    /// A source has more waiting: run the stage again shortly.
+    #[doc(hidden)] pub more: bool,
+    #[doc(hidden)] pub shared: SharedA11yTree,
+}
+
 impl A11yCommitBatch {
+    /// Sends `to` as the focus this batch leaves.
+    #[doc(hidden)]
+    pub fn set_focus(&mut self, to: AkId) {
+        match self {
+            Self::Full { focus, .. }
+            | Self::Delta { focus, .. }
+            | Self::FocusOnly { focus }
+            | Self::AnnounceOnly { focus, .. }
+            | Self::ScrolledOnly(ScrollBatch { focus, .. })
+            | Self::Graft(GraftBatch { focus, .. }) => *focus = to,
+        }
+    }
+
     /// Returns `true` when this batch replaces the entire tree (`Full`).
     #[inline]
     #[doc(hidden)]
@@ -524,7 +552,7 @@ impl A11yCommitBatch {
                 *nodes = expand_nodes(taken, deferred_texts);
                 deferred_texts.clear();
             }
-            Self::ScrolledOnly(_) | Self::FocusOnly { .. } | Self::AnnounceOnly { .. } => {}
+            Self::ScrolledOnly(_) | Self::Graft(_) | Self::FocusOnly { .. } | Self::AnnounceOnly { .. } => {}
         }
     }
 
@@ -661,18 +689,21 @@ impl A11yCommitBatch {
                                     .node
                                     .children()
                                     .iter()
-                                    .any(|&c| split_id(c).1 != 0 && c != lbox)
+                                    .any(|&c| split_id(c).1 != 0 && c != lbox && !is_grafted(c.0))
                                 {
                                     let mut kids: Vec<AkId> = old
                                         .node
                                         .children()
                                         .iter()
                                         .copied()
-                                        .filter(|&c| split_id(c).1 != 0 && c != lbox)
+                                        .filter(|&c| split_id(c).1 != 0 && c != lbox && !is_grafted(c.0))
                                         .collect();
                                     kids.extend_from_slice(b.node.children());
                                     b.node.set_children(kids);
                                 }
+                            }
+                            if let Some(old) = tx.entry(b.id) {
+                                keep_graft(&old.node, b.id, &mut b.node);
                             }
                             if b.defer_if_bounds_only {
                                 if tx
@@ -747,6 +778,7 @@ impl A11yCommitBatch {
                 outcome
             }
             Self::ScrolledOnly(scroll) => apply_scroll_batch(scroll, a11y_tree, handler, out_delta),
+            Self::Graft(graft) => apply_graft_batch(graft, a11y_tree, handler, out_delta),
             Self::FocusOnly { focus } => {
                 a11y_tree.apply_focus_only(focus, handler);
                 CommitOutcome::default()

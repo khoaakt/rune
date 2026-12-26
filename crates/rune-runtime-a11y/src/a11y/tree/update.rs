@@ -248,7 +248,7 @@ pub fn prepare_batch_with_bufs(
 
     let mut full_walk = matches!(outcome, fast::FastOutcome::FullOrIncremental);
     let is_range_only = matches!(outcome, fast::FastOutcome::RangeValueOnly);
-    let prepared = match outcome {
+    let mut prepared = match outcome {
         fast::FastOutcome::ScrolledOnly => {
             #[cfg(any(test, feature = "test-helpers"))]
             if let Some(tree) = host.a11y_mut() {
@@ -290,6 +290,13 @@ pub fn prepare_batch_with_bufs(
         | fast::FastOutcome::UpdateStampOnly => unreachable!(),
     };
 
+    if let Some(tree) = host.a11y_mut() {
+        if prepared.full {
+            tree.grafts.reset();
+        }
+        prepared.focus = tree.grafts.enter(prepared.focus);
+        prepared.batch.set_focus(prepared.focus);
+    }
     if full_walk || is_range_only {
         host.clear_dirty_range_nodes();
     }

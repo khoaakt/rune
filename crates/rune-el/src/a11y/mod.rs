@@ -4,6 +4,11 @@
 pub mod roles;
 
 #[cfg(feature = "a11y-tree")]
+mod subtree;
+#[cfg(feature = "a11y-tree")]
+pub use subtree::{AccessibilitySource, AccessibilitySubtree, SubtreeUpdate};
+
+#[cfg(feature = "a11y-tree")]
 pub use rune_a11y::{Action, Role};
 
 #[cfg(not(feature = "a11y-tree"))]
