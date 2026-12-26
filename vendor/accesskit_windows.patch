@@ -1080,7 +1080,7 @@ index 0000000..dcadab3
 +    }
 +}
 diff --git a/src/node.rs b/src/node.rs
-index f4a97e3..4dc598b 100644
+index f4a97e3..1433c33 100644
 --- a/src/node.rs
 +++ b/src/node.rs
 @@ -12,7 +12,7 @@
@@ -1267,7 +1267,25 @@ index f4a97e3..4dc598b 100644
      }
  
      fn do_action<F>(&self, f: F) -> Result<()>
-@@ -1272,7 +1338,10 @@ macro_rules! patterns {
+@@ -1149,8 +1215,15 @@ impl IRawElementProviderFragmentRoot_Impl for PlatformNode_Impl {
+     fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
+         self.resolve_with_context(|node, context| {
+             let client_top_left = context.client_top_left();
+-            let point = Point::new(x - client_top_left.x, y - client_top_left.y);
+-            let point = node.transform().inverse() * point;
++            let window_point = Point::new(x - client_top_left.x, y - client_top_left.y);
++            let point = node.transform().inverse() * window_point;
++            // Rune (vendor/accesskit_windows.patch): what a graft shows (a web page) goes on past the box that shows it,
++            // above and below what is scrolled into view, and must not be found over the window's own controls there.
++            let filter = |node: &NodeRef| {
++                let outside = node.is_graft()
++                    && node.data().bounds().is_some_and(|b| !b.contains(node.transform().inverse() * window_point));
++                if outside { FilterResult::ExcludeSubtree } else { filter(node) }
++            };
+             node.node_at_point(point, &filter).map_or_else(
+                 || Err(Error::empty()),
+                 |node| {
+@@ -1272,7 +1345,10 @@ macro_rules! patterns {
                  old: &mut NodeWrapper,
              ) {
                  $(if self.$is_supported() && old.$is_supported() {
@@ -1279,7 +1297,7 @@ index f4a97e3..4dc598b 100644
                          let old_value = old.$getter();
                          let new_value = self.$getter();
                          if old_value != new_value {
-@@ -1326,10 +1395,125 @@ properties! {
+@@ -1326,10 +1402,125 @@ properties! {
      (UIA_PositionInSetPropertyId, position_in_set),
      (UIA_SizeOfSetPropertyId, size_of_set),
      (UIA_AriaPropertiesPropertyId, aria_properties),
@@ -1406,7 +1424,7 @@ index f4a97e3..4dc598b 100644
      (UIA_TogglePatternId, IToggleProvider, IToggleProvider_Impl, is_toggle_pattern_supported, (
          (UIA_ToggleToggleStatePropertyId, ToggleState, toggle_state, ToggleState)
      ), (
-@@ -1431,6 +1615,9 @@ patterns! {
+@@ -1431,6 +1622,9 @@ patterns! {
      )),
      (UIA_TextPatternId, ITextProvider, ITextProvider_Impl, is_text_pattern_supported, (), (
          fn GetSelection(&self) -> Result<*mut SAFEARRAY> {
@@ -1416,7 +1434,7 @@ index f4a97e3..4dc598b 100644
              self.resolve_for_text_pattern(|node| {
                  if let Some(range) = node.text_selection() {
                      let platform_range: ITextRangeProvider = PlatformTextRange::new(&self.context, range).into();
-@@ -1455,6 +1642,21 @@ patterns! {
+@@ -1455,6 +1649,21 @@ patterns! {
          },
  
          fn RangeFromPoint(&self, point: &UiaPoint) -> Result<ITextRangeProvider> {
@@ -1438,7 +1456,7 @@ index f4a97e3..4dc598b 100644
              self.resolve_with_context_for_text_pattern(|node, context| {
                  let client_top_left = context.client_top_left();
                  let point = Point::new(point.x - client_top_left.x, point.y - client_top_left.y);
-@@ -1466,6 +1668,9 @@ patterns! {
+@@ -1466,6 +1675,9 @@ patterns! {
          },
  
          fn DocumentRange(&self) -> Result<ITextRangeProvider> {
@@ -1448,7 +1466,7 @@ index f4a97e3..4dc598b 100644
              self.resolve_for_text_pattern(|node| {
                  let range = node.document_range();
                  Ok(PlatformTextRange::new(&self.context, range).into())
-@@ -1473,6 +1678,9 @@ patterns! {
+@@ -1473,6 +1685,9 @@ patterns! {
          },
  
          fn SupportedTextSelection(&self) -> Result<SupportedTextSelection> {
@@ -1458,7 +1476,7 @@ index f4a97e3..4dc598b 100644
              self.resolve_for_text_pattern(|node| {
                  if node.has_text_selection() {
                      Ok(SupportedTextSelection_Single)
-@@ -1482,6 +1690,36 @@ patterns! {
+@@ -1482,6 +1697,36 @@ patterns! {
              })
          }
      )),
@@ -1495,7 +1513,7 @@ index f4a97e3..4dc598b 100644
      (UIA_ExpandCollapsePatternId, IExpandCollapseProvider, IExpandCollapseProvider_Impl, is_expand_collapse_pattern_supported, (
          (UIA_ExpandCollapseExpandCollapseStatePropertyId, ExpandCollapseState, expand_collapse_state, ExpandCollapseState)
      ), (
-@@ -1537,3 +1775,91 @@ fn platform_node_impl_send_sync() {
+@@ -1537,3 +1782,91 @@ fn platform_node_impl_send_sync() {
      fn assert_send_sync<T: Send + Sync>() {}
      assert_send_sync::<PlatformNode>();
  }

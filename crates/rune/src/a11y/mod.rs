@@ -43,6 +43,9 @@ mod perf_tests;
 #[cfg(test)]
 mod role_description_tests;
 pub(crate) mod roles;
+pub(crate) mod subtree;
+#[cfg(test)]
+mod subtree_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -208,6 +211,26 @@ impl AccessibilityLink {
         self.update(rt)
     }
 
+    /// [`Self::service`] with what the tree's [`AccessibilitySubtree`](crate::AccessibilitySubtree)s
+    /// changed: every update for the adapter, in order.
+    pub fn service_all<S: 'static>(&mut self, rt: &mut Runtime<S>, name: &str) -> Vec<TreeUpdate> {
+        let rt = rt.core_mut();
+        let mut out: Vec<TreeUpdate> = self.service_core(rt, name).into_iter().collect();
+        out.extend(self.subtree_updates(rt).0);
+        out
+    }
+
+    /// What the subtrees grafted into the tree changed, to send after the tree's own update, and
+    /// whether more is waiting. A subtree the adapter now has for the first time is followed by an
+    /// update that lets focus into it.
+    fn subtree_updates(&mut self, rt: &mut crate::runtime::RuntimeCore) -> (Vec<TreeUpdate>, bool) {
+        // A client that has just asked gets the whole tree first.
+        if self.shared.inbox.lock().map_or(true, |i| i.asked != Asked::Nothing) { return (Vec::new(), true); }
+        let (mut out, more) = rt.a11y_subtree_updates();
+        if out.iter().any(|u| u.tree.is_some()) { out.extend(self.update(rt)); }
+        (out, more)
+    }
+
     /// The runtime's tree belonged to an earlier adapter: drop it before this link reads or
     /// writes it.
     fn adopt(&mut self, rt: &mut crate::runtime::RuntimeCore) {
@@ -251,6 +274,11 @@ impl AccessibilityLink {
             eprintln!("rune: a11y {name:?}: {said}");
         }
         for request in &inbox.actions {
+            if request.target_tree != accesskit::TreeId::ROOT {
+                if log() { eprintln!("rune: a11y {name:?}: {:?} in a subtree", request.action); }
+                rt.a11y_subtree_action(request);
+                continue;
+            }
             let ran = rt.a11y_action(request);
             if log() { eprintln!("rune: a11y {name:?}: {:?} on {:?} {}", request.action, request.target_node, if ran { "queued" } else { "refused" }); }
             queued |= ran;
@@ -295,9 +323,14 @@ impl AccessibilityLink {
     }
 }
 
+/// How soon a subtree with more to say than one update holds is asked again.
+const SUBTREE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(12);
+
 /// One surface's platform adapter.
 pub(crate) struct Adapter {
     link: AccessibilityLink,
+    /// A subtree has more to send then.
+    subtree_due: Option<crate::time::Instant>,
     throttle: throttle::State,
     #[cfg(all(feature = "accessibility", target_os = "windows"))]
     inner: windows::Adapter,
@@ -315,10 +348,10 @@ impl Adapter {
         let link = AccessibilityLink::with_wake(wake);
         #[cfg(all(feature = "accessibility", target_os = "windows"))]
         return windows::Adapter::new(window, Activation(link.shared.clone()), Actions(link.shared.clone()))
-            .map(|inner| Adapter { link, throttle: throttle::State::default(), inner });
+            .map(|inner| Adapter { link, subtree_due: None, throttle: throttle::State::default(), inner });
         #[cfg(all(feature = "accessibility", target_os = "macos"))]
         return macos::Adapter::new(window, Activation(link.shared.clone()), Actions(link.shared.clone()))
-            .map(|inner| Adapter { link, throttle: throttle::State::default(), inner });
+            .map(|inner| Adapter { link, subtree_due: None, throttle: throttle::State::default(), inner });
         #[cfg(all(feature = "accessibility", target_os = "linux"))]
         return Self::surface(link);
         #[allow(unreachable_code)]
@@ -339,7 +372,7 @@ impl Adapter {
     fn surface(link: AccessibilityLink) -> Option<Self> {
         let shared = &link.shared;
         let inner = unix::Adapter::new(Activation(shared.clone()), Actions(shared.clone()), Deactivation(shared.clone()));
-        Some(Adapter { link, throttle: throttle::State::default(), inner })
+        Some(Adapter { link, subtree_due: None, throttle: throttle::State::default(), inner })
     }
 
     #[allow(unused_variables)]
@@ -395,7 +428,7 @@ impl Adapter {
     /// Wake deadline for a deferred scroll/drag tree update, so `Host::wake_deadline` flushes
     /// even when redraws stop arriving while motion stays active.
     pub(crate) fn sync_deadline(&self) -> Option<crate::time::Instant> {
-        self.throttle.deadline()
+        self.throttle.deadline().into_iter().chain(self.subtree_due).min()
     }
 
     /// Sends the tree's changes since the last update, pacing non-urgent updates during active
@@ -404,6 +437,29 @@ impl Adapter {
         if let Some(update) = self.link.update_paced(rt, &mut self.throttle, crate::time::now()) {
             self.dispatch(rt, update);
         }
+        self.sync_subtrees(rt);
+    }
+
+    /// Sends what the subtrees grafted into the tree changed.
+    fn sync_subtrees(&mut self, rt: &mut crate::runtime::RuntimeCore) {
+        if !rt.a11y_active() {
+            self.subtree_due = None;
+            return;
+        }
+        let now = crate::time::now();
+        if self.subtree_due.is_some_and(|due| now < due) { return; }
+        let started = log().then(crate::time::now);
+        let (updates, more) = self.link.subtree_updates(rt);
+        self.subtree_due = more.then(|| now + SUBTREE_INTERVAL);
+        if updates.is_empty() { return; }
+        let told = started.map(|t| (t.elapsed(), updates.iter().map(|u| u.nodes.len()).sum::<usize>()));
+        for update in updates { self.send(update); }
+        if let (Some(t), Some((asked, nodes))) = (started, told) {
+            let us = |d: std::time::Duration| d.as_secs_f64() * 1e6;
+            eprintln!("rune: a11y subtrees: {nodes} nodes in {:.0} us ({:.0} us at the source)", us(t.elapsed()), us(asked));
+        }
+        #[cfg(all(feature = "accessibility", target_os = "windows"))]
+        self.inner.notify(tree::Changes { structure: true, moved: false });
     }
 
     fn sync_immediate(&mut self, rt: &mut crate::runtime::RuntimeCore) {
@@ -411,6 +467,7 @@ impl Adapter {
         if let Some(update) = self.link.update(rt) {
             self.dispatch(rt, update);
         }
+        self.sync_subtrees(rt);
     }
 
     #[cfg_attr(not(all(feature = "accessibility", target_os = "windows")), allow(unused_variables))]

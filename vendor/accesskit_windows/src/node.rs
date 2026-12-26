@@ -1215,8 +1215,15 @@ impl IRawElementProviderFragmentRoot_Impl for PlatformNode_Impl {
     fn ElementProviderFromPoint(&self, x: f64, y: f64) -> Result<IRawElementProviderFragment> {
         self.resolve_with_context(|node, context| {
             let client_top_left = context.client_top_left();
-            let point = Point::new(x - client_top_left.x, y - client_top_left.y);
-            let point = node.transform().inverse() * point;
+            let window_point = Point::new(x - client_top_left.x, y - client_top_left.y);
+            let point = node.transform().inverse() * window_point;
+            // Rune (vendor/accesskit_windows.patch): what a graft shows (a web page) goes on past the box that shows it,
+            // above and below what is scrolled into view, and must not be found over the window's own controls there.
+            let filter = |node: &NodeRef| {
+                let outside = node.is_graft()
+                    && node.data().bounds().is_some_and(|b| !b.contains(node.transform().inverse() * window_point));
+                if outside { FilterResult::ExcludeSubtree } else { filter(node) }
+            };
             node.node_at_point(point, &filter).map_or_else(
                 || Err(Error::empty()),
                 |node| {

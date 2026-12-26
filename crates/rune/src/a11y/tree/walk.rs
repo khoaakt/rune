@@ -63,6 +63,7 @@ impl RuntimeCore {
         let mut long_fields = Vec::new();
         let mut modal_hidden_live = Vec::new();
         let mut focus = ROOT;
+        let mut grafts: Vec<(usize, super::super::subtree::AccessibilitySubtree)> = Vec::new();
         let focused = self.focused_index();
         let has_sticky = self.tree.has_sticky();
         let content = self.a11y_content_prints();
@@ -172,10 +173,17 @@ impl RuntimeCore {
                         slots[w.slot].set_size = Some((size, level));
                     }
                 }
+                if let Some(s) = n.a11y.more.as_deref().and_then(|m| m.subtree.as_ref())
+                    && !grafts.iter().any(|(_, g)| g == s)
+                {
+                    print = mix(print, s.id().0.as_u64_pair().1);
+                    grafts.push((i, s.clone()));
+                }
                 kids.push((w.slot, id));
                 if focused == Some(i) {
                     focus = self.link_focus().filter(|&k| n.text.as_ref().is_some_and(|t| k < t.cold.links.len()))
                         .map_or(id, |k| link_id(n.id, k));
+                    if grafts.last().is_some_and(|g| g.0 == i) && let Some(graft) = self.a11y_graft_focus(i) { focus = graft; }
                 }
                 slots.push(Slot { id, element: Some(i), walk: w, role, print, live_sig, set_size: None });
                 w.slot = slots.len() - 1;
@@ -194,7 +202,7 @@ impl RuntimeCore {
         for (k, s) in slots.iter_mut().enumerate() {
             s.print = mix(mix(s.print, kid_prints[k]), s.set_size.map_or(0, |(n, _)| n as u64 + 1));
         }
-        Found { slots, kids, focus, scrollers, sticky_nodes, long_fields, modal_hidden_live }
+        Found { slots, kids, focus, grafts, scrollers, sticky_nodes, long_fields, modal_hidden_live }
     }
 
     /// The nodes of `found` whose `changed` flag is set, built, with their lines and links:
@@ -293,6 +301,11 @@ impl RuntimeCore {
             let mut text = text.into_iter();
             let (id, mut node) = text.next().unwrap_or((s.id, AkNode::new(s.role)));
             let mut kids = node.children().to_vec();
+            if let Some((_, subtree)) = found.grafts.iter().find(|(g, _)| *g == i) {
+                let (graft, node) = self.a11y_graft(i, &s.walk, subtree);
+                kids.push(graft);
+                out.push((graft, node, s.print));
+            }
             kids.append(&mut children[k]);
             node.set_children(kids);
             out.push((id, node, s.print));

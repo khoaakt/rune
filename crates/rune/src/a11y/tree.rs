@@ -28,6 +28,7 @@ const SUB: u32 = 16;
 pub(super) const LINK_BASE: u64 = 0x8000;
 pub(super) const BLOCK_BASE: u64 = 0xD000;
 pub(super) const ICON_BASE: u64 = 0xF000;
+pub(super) const GRAFT: u64 = (1 << SUB) - 1;
 pub(super) const LINES_BOX_CLASS: &str = "\x1frune-lines";
 pub(super) const LINE_CLASS: &str = "\x1frune-line";
 
@@ -39,7 +40,9 @@ pub(super) fn link_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (LINK
 /// A rich-text block container (such as a `Block::Heading` wrapper around its `TextRun`s).
 pub(super) fn block_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (BLOCK_BASE + k as u64).min(ICON_BASE - 1)) }
 /// A named inline icon (`InlineIcon::label`), by its pill's index.
-pub(super) fn icon_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (ICON_BASE + k as u64).min((1 << SUB) - 1)) }
+pub(super) fn icon_id(id: NodeId, k: usize) -> AkId { AkId((id.0 << SUB) | (ICON_BASE + k as u64).min(GRAFT - 1)) }
+/// The graft node of an element's `El::accessibility_subtree`.
+pub(super) fn graft_id(id: NodeId) -> AkId { AkId((id.0 << SUB) | GRAFT) }
 /// The runtime node an AccessKit id names, and which of its own nodes: 0 the element, a line
 /// `1..LINK_BASE`, a link `LINK_BASE..BLOCK_BASE`, a block `BLOCK_BASE..ICON_BASE`, a named inline icon from `ICON_BASE`.
 pub(super) fn split_id(id: AkId) -> (NodeId, u64) { (NodeId(id.0 >> SUB), id.0 & ((1 << SUB) - 1)) }
@@ -94,7 +97,7 @@ pub(crate) struct A11yTree {
     stamp_key: Option<StampKey>,
     stamp: Option<Stamp>,
     /// The next update must hold the whole tree (activation, or the adapter asked again).
-    full: bool,
+    pub(super) full: bool,
     /// First activation found the runtime out of date (or unbuilt), so one covered wake must
     /// build the view once to make the initial tree current.
     activation_build: bool,
@@ -106,6 +109,8 @@ pub(crate) struct A11yTree {
     pub(crate) name: String,
     /// What the last update changed, beyond what AccessKit announces itself.
     changes: Changes,
+    /// The subtrees whose graft nodes the last update held.
+    pub(super) subtrees: Vec<super::subtree::Attached>,
     /// Live roots hidden by an open modal or muted on return until their spoken content changes.
     live_modal: HashMap<u64, ModalLive>,
 }
@@ -138,6 +143,21 @@ impl A11yTree {
 
     pub(super) fn is_live_muted(&self, id: AkId) -> bool {
         matches!(self.live_modal.get(&id.0), Some(ModalLive::Muted(_)))
+    }
+
+    /// The next update walks the elements again even if nothing the tree reads changed.
+    pub(super) fn look_again(&mut self) { self.stamp = None; }
+
+    /// Lets go of the subtrees an update no longer has and takes in its new ones. A `full` update
+    /// starts every one of them over.
+    fn sync_subtrees(&mut self, found: &Found, full: bool) {
+        self.subtrees.retain(|a| found.grafts.iter().any(|(_, s)| *s == a.subtree));
+        for (_, s) in &found.grafts {
+            match self.subtrees.iter_mut().find(|a| a.subtree == *s) {
+                Some(a) => a.live &= !full,
+                None => self.subtrees.push(super::subtree::Attached::new(s.clone())),
+            }
+        }
     }
 
     fn sync_modal_live(&mut self, found: &Found, full: bool) {
@@ -248,6 +268,8 @@ struct Found {
     /// (parent slot, child id) in tree order.
     kids: Vec<(usize, AkId)>,
     focus: AkId,
+    /// The elements showing an `El::accessibility_subtree`, one for each subtree.
+    grafts: Vec<(usize, super::subtree::AccessibilitySubtree)>,
     scrollers: Vec<(usize, Walk)>,
     sticky_nodes: Vec<(usize, [f32; 2])>,
     long_fields: Vec<(usize, Walk, u64)>,
@@ -365,6 +387,7 @@ impl RuntimeCore {
         // their viewport's content space, so only scroll viewports, sticky subtrees, and long
         // fields' drawn-line containers update, with zero work proportional to tree size.
         let scrolled_only = !tree.full && !tree.held
+            && (tree.subtrees.is_empty() || tree.sticky_nodes.is_empty())
             && tree.stamp.as_ref().is_some_and(|s| Stamp { scrolls: stamp.scrolls, text_fills: stamp.text_fills, ..s.clone() } == stamp);
         let update = if scrolled_only {
             self.a11y_scrolled(stamp)?
@@ -378,6 +401,7 @@ impl RuntimeCore {
             // Held words go out with the root, whose node carries the announcer.
             let held = tree.held;
             tree.sync_modal_live(&found, full);
+            tree.sync_subtrees(&found, full);
             for s in &mut found.slots {
                 if tree.is_live_muted(s.id) { s.print = mix(s.print, 1); }
             }
@@ -477,6 +501,7 @@ impl RuntimeCore {
     /// The node holding keyboard focus, when it is in the sent tree.
     fn a11y_focus_now(&self) -> AkId {
         let Some(i) = self.focused_index() else { return ROOT };
+        if let Some(graft) = self.a11y_graft_focus(i) { return graft; }
         let n = &self.tree.nodes[i];
         let id = self.link_focus().filter(|&k| n.text.as_ref().is_some_and(|t| k < t.cold.links.len()))
             .map_or(element_id(n.id), |k| link_id(n.id, k));

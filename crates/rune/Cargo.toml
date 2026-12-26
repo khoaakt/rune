@@ -298,6 +298,8 @@ wgpu = { workspace = true, features = ["vulkan"] }
 blake3 = { workspace = true }
 
 [dev-dependencies]
+# AccessKit's own tree, which refuses a bad update (`a11y/subtree_tests.rs`).
+accesskit_consumer = "0.39.3"
 # The HLSL wgpu generates, for the precompiled uber shader (`render/dxbc_tests.rs`).
 log = "0.4"
 # WebGL2 GLSL ES 3.00 shader translation check (`render/webgl_shader_tests.rs`).

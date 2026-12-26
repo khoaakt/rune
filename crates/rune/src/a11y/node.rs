@@ -66,7 +66,7 @@ impl RuntimeCore {
                 && n.a11y.more.as_deref()
                     .and_then(|m| m.role_description.as_deref())
                     .is_some_and(|s| !s.trim().is_empty());
-            (input.is_some() || self.can_focus(i) || explicit_group_rd || has_custom_actions).then_some(Role::Group)
+            (input.is_some() || self.can_focus(i) || explicit_group_rd || has_custom_actions || n.a11y.more.as_deref().is_some_and(|m| m.subtree.is_some())).then_some(Role::Group)
         })
     }
 

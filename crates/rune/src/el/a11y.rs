@@ -246,6 +246,8 @@ pub(crate) struct A11yMore {
     pub list_start: Option<u64>,
     /// Test selector identifier (`El::test_id`).
     pub test_id: Option<String>,
+    /// `El::accessibility_subtree`.
+    pub subtree: Option<crate::a11y::subtree::AccessibilitySubtree>,
 }
 
 /// Accessibility state beyond role and label (`El::level`, `El::expanded`, `El::secure`, and
@@ -279,6 +281,14 @@ impl A11y {
 }
 
 impl El {
+    /// Show `subtree` below this element in the accessibility tree: the nodes of content the app
+    /// draws into it itself, such as a web page in a [`native_surface`](El::native_surface). While
+    /// this element holds keyboard focus, the subtree's focused node is the window's.
+    pub fn accessibility_subtree(mut self, subtree: &crate::AccessibilitySubtree) -> Self {
+        self.cold_mut().a11y.more().subtree = Some(subtree.clone());
+        self
+    }
+
     /// Make this element a link to `url`, as an HTML `<a href>` is: its role is `"link"`, a
     /// press opens absolute URLs with [`Tx::open_url`](crate::Tx::open_url) and relative URLs
     /// (`/docs`, `#install`) with [`Tx::open_url_same_tab`](crate::Tx::open_url_same_tab) (so
