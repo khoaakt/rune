@@ -152,6 +152,23 @@ use crate::{AutoComplete, Current, HasPopup, Orientation};
     role_with_text(view, i, false, Some(can_focus_here))
 }
 
+/// Every text field's inner editor is keyed `input`, so two fields in one window would share one
+/// author id. The editor's id is `<owner>-editor` instead, after the nearest ancestor with a key
+/// of its own: not `input`, nor `value`, `scroll` or `trailing`, the row the kit wraps around
+/// every field. `None` for any other key, and for an editor with no such ancestor.
+fn editor_owner<'a>(view: SemanticView<'a>, i: usize, key: &str) -> Option<&'a str> {
+    if key != "input" { return None; }
+    let mut p = view.node(i).parent();
+    while let Some(j) = p {
+        let n = view.node(j);
+        if let Some(k) = n.key.as_deref().filter(|k| !matches!(*k, "input" | "value" | "scroll" | "trailing")) {
+            return Some(k);
+        }
+        p = n.parent();
+    }
+    None
+}
+
 fn role_with_text(
     view: SemanticView<'_>,
     i: usize,
@@ -502,7 +519,12 @@ fn role_with_text(
     // open modal isn't. Actions go only where input may.
     let enabled = !view.node_disabled(i) && !n.inert();
     let actionable = enabled && view.allowed(i);
-    if let Some(key) = n.key.as_deref() { node.set_author_id(key); }
+    if let Some(key) = n.key.as_deref() {
+        match editor_owner(view, i, key) {
+            Some(owner) => node.set_author_id(format!("{owner}-editor")),
+            None => node.set_author_id(key),
+        }
+    }
     let more = n.a11y.more.as_deref();
     macro_rules! set_ak_enum {
         ($node:expr, $opt:expr, $set:ident, $src:ident => $dst:ident { $($v:ident),+ }) => {

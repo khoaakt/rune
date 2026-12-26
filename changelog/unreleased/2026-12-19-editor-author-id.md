@@ -1,0 +1,1 @@
+- **A text field's inner editor has an id of its own.** Every field's editor is keyed `input`, so two fields in one window shared one accessibility author id. The editor's author id is now `<owner>-editor`, after the nearest ancestor with a key of its own; a field with no such ancestor keeps `input`.

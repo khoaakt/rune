@@ -582,7 +582,7 @@ fn windows_lazy_text_pattern_wake_expands_static_runs_and_resets_on_dormant() {
     let full = link.service(&mut rt, "App").expect("initial collapsed tree");
     let (static_id, static_node) = full.nodes.iter().find(|(_, n)| n.author_id() == Some("static")).expect("static");
     let (plain_id, plain_node) = full.nodes.iter().find(|(_, n)| n.author_id() == Some("plain")).expect("plain");
-    let (input_id, input_node) = full.nodes.iter().find(|(_, n)| n.author_id() == Some("input")).expect("input");
+    let (input_id, input_node) = full.nodes.iter().find(|(_, n)| n.author_id() == Some("root-editor")).expect("input");
     let (static_id, plain_id, input_id) = (*static_id, *plain_id, *input_id);
     assert!(static_node.is_text_runs_suppressed() && static_node.children().is_empty());
     assert!(!plain_node.is_text_runs_suppressed() && !input_node.is_text_runs_suppressed());

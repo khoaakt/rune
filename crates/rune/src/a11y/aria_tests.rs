@@ -881,3 +881,18 @@ fn scrollbar_role_maps_to_accesskit_scrollbar_for_plain_and_interactive_elements
     let interactive_json = find(&dump, "bar-interactive").expect("bar-interactive in accessibility_json");
     assert_eq!(interactive_json["role"], "scroll-bar");
 }
+
+#[test]
+fn an_inner_editor_is_named_after_its_field() {
+    fn view(edit: &crate::edit::TextEdit, _: &mut Cx<crate::edit::TextEdit>) -> El {
+        let editor = || crate::text_input(edit, crate::TextStyle::new(14.0, 400.0)).key("input").w(80.0);
+        col()
+            .child(row().key("address").child(row().key("value").child(editor())))
+            .child(row().key("message").child(editor()))
+    }
+    let mut rt = Runtime::new(crate::edit::TextEdit::default(), view, (200.0, 200.0), Env::default());
+    rt.frame(0.0);
+    let tree = rt.accessibility_tree();
+    let ids: Vec<_> = tree.nodes.iter().filter_map(|(_, n)| n.author_id()).filter(|k| k.ends_with("editor") || *k == "input").collect();
+    assert_eq!(ids, ["address-editor", "message-editor"]);
+}

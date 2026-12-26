@@ -94,7 +94,7 @@ fn default_expands_static_text_runs_even_when_system_screen_reader_is_false() {
     let tree = rt.accessibility_tree();
     let (static_id, static_node) = find_by_key(&tree, "static");
     let (linked_id, _) = find_by_key(&tree, "linked");
-    let (input_id, input_node) = find_by_key(&tree, "input");
+    let (input_id, input_node) = find_by_key(&tree, "root-editor");
 
     assert_eq!(static_node.value(), Some("Hello selectable world"));
     assert!(count_descendant_role(&tree, static_id, Role::TextRun) > 0);
@@ -117,7 +117,7 @@ fn collapsed_skips_static_text_runs_keeps_focused_input_and_toggles_cleanly() {
 
     let (static_id, static_node) = find_by_key(&initial, "static");
     let (linked_id, linked_node) = find_by_key(&initial, "linked");
-    let (input_id, input_node) = find_by_key(&initial, "input");
+    let (input_id, input_node) = find_by_key(&initial, "root-editor");
     let collapsed_bounds = effective_bounds(static_node);
     let collapsed_linked_bounds = effective_bounds(linked_node);
 
@@ -145,7 +145,7 @@ fn collapsed_skips_static_text_runs_keeps_focused_input_and_toggles_cleanly() {
     let expanded = rt.accessibility_tree();
     let (exp_static_id, exp_static_node) = find_by_key(&expanded, "static");
     let (exp_linked_id, exp_linked_node) = find_by_key(&expanded, "linked");
-    let (exp_input_id, _) = find_by_key(&expanded, "input");
+    let (exp_input_id, _) = find_by_key(&expanded, "root-editor");
     assert_eq!(effective_bounds(exp_static_node), collapsed_bounds);
     assert_eq!(effective_bounds(exp_linked_node), collapsed_linked_bounds);
     assert!(count_descendant_role(&expanded, exp_static_id, Role::TextRun) > 0);
@@ -162,7 +162,7 @@ fn collapsed_skips_static_text_runs_keeps_focused_input_and_toggles_cleanly() {
     let recollapsed = rt.accessibility_tree();
     let (rc_static_id, rc_static_node) = find_by_key(&recollapsed, "static");
     let (rc_linked_id, _) = find_by_key(&recollapsed, "linked");
-    let (rc_input_id, _) = find_by_key(&recollapsed, "input");
+    let (rc_input_id, _) = find_by_key(&recollapsed, "root-editor");
     assert_eq!(rc_static_node.value(), Some("Hello selectable world"));
     assert_eq!(effective_bounds(rc_static_node), collapsed_bounds);
     assert_eq!(count_descendant_role(&recollapsed, rc_static_id, Role::TextRun), 0);
@@ -243,7 +243,7 @@ fn text_runs_suppressed_flag_tracks_collapsed_selectable_static_text() {
     rt.frame(0.0);
     assert!(rt.a11y_update().is_some());
     let expanded = rt.accessibility_tree();
-    for key in ["sel", "plain", "btn", "input"] {
+    for key in ["sel", "plain", "btn", "root-editor"] {
         assert!(!find_by_key(&expanded, key).1.is_text_runs_suppressed(), "{key} default");
     }
 
@@ -251,7 +251,7 @@ fn text_runs_suppressed_flag_tracks_collapsed_selectable_static_text() {
     assert!(rt.a11y_update().is_some());
     let collapsed = rt.accessibility_tree();
     assert!(find_by_key(&collapsed, "sel").1.is_text_runs_suppressed());
-    for key in ["plain", "btn", "input"] {
+    for key in ["plain", "btn", "root-editor"] {
         assert!(!find_by_key(&collapsed, key).1.is_text_runs_suppressed(), "{key} collapsed");
     }
 
