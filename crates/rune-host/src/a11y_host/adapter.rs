@@ -159,13 +159,14 @@ impl Adapter {
     }
 
     /// Sends what the subtrees changed (`El::accessibility_subtree`), after the turn's own batch.
-    /// Without one the worker's gate decides, as it does for the turn's.
-    fn sync_subtrees(&mut self, rt: &mut crate::runtime::RuntimeCore, sent: bool) {
+    /// The turn passed the worker's gate already. Asking again here would starve the subtrees: the
+    /// turn may just have queued a `FlushWinEvents`, which makes the worker busy and wakes the
+    /// next turn when it is done, and that turn queues another.
+    fn sync_subtrees(&mut self, rt: &mut crate::runtime::RuntimeCore) {
         if !rt.a11y_active() {
             self.subtree_due = None;
             return;
         }
-        if !sent && !self.worker.try_begin(false) { return; }
         self.subtree_due = None;
         let Some(stage) = self.link.graft_stage(rt) else { return };
         for batch in stage.batches {
@@ -379,7 +380,6 @@ impl Adapter {
         if !recycled.is_empty() {
             self.worker.return_recycled(recycled);
         }
-        let sent = prepared.is_some();
         if let Some(prepared) = prepared {
             self.dispatch_prepared(prepared, rt);
         } else {
@@ -390,7 +390,7 @@ impl Adapter {
                 self.flush_win_events(now);
             }
         }
-        self.sync_subtrees(rt, sent);
+        self.sync_subtrees(rt);
     }
 
     fn sync_immediate(&mut self, rt: &mut crate::runtime::RuntimeCore) {
@@ -427,7 +427,6 @@ impl Adapter {
         if !recycled.is_empty() {
             self.worker.return_recycled(recycled);
         }
-        let sent = prepared.is_some();
         if let Some(prepared) = prepared {
             self.dispatch_prepared(prepared, rt);
             self.last_sync_dur = crate::time::now().saturating_duration_since(sync_start);
@@ -439,7 +438,7 @@ impl Adapter {
                 self.flush_win_events(now);
             }
         }
-        self.sync_subtrees(rt, sent);
+        self.sync_subtrees(rt);
     }
 }
 
